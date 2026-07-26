@@ -1,0 +1,8 @@
+{
+  "name": "Remix: INCOGNITY",
+  "description": "Sistem Deteksi Profil Belajar Murid Berbasis Adaptive STEM Learning sebagai Akselerator Pengembangan Kompetensi Abad ke-21",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

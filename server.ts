@@ -569,6 +569,9 @@ app.post('/api/teacher/manage-content', (req, res) => {
 // ==========================================
 // VITE DEV SERVER & PRODUCTION ROUTING
 // ==========================================
+// Export Express app for Vercel Serverless Functions
+export default app;
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -589,4 +592,8 @@ async function startServer() {
   });
 }
 
-startServer();
+// Only start standalone server when NOT running inside Vercel serverless environment
+if (process.env.VERCEL !== '1' && !process.env.VERCEL_ENV) {
+  startServer();
+}
+

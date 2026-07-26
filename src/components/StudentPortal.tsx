@@ -11,6 +11,12 @@ import {
   Bookmark, ChevronRight, FileText
 } from 'lucide-react';
 import { Subject, LearningProfile, ContentMaterial, SyncStatus } from '../types';
+import { 
+  getStudentDashboardApi, 
+  getStudentMaterialsApi, 
+  submitQuizApi, 
+  syncApi 
+} from '../lib/api';
 
 interface StudentPortalProps {
   loginData: any;
@@ -52,11 +58,8 @@ export default function StudentPortal({ loginData, onLogout }: StudentPortalProp
 
   const fetchDashboard = async () => {
     try {
-      const response = await fetch(`/api/student/dashboard?studentId=${studentDetails.id}`);
-      if (response.ok) {
-        const data = await response.json();
-        setSubjectsWithData(data.subjects || []);
-      }
+      const data = await getStudentDashboardApi(studentDetails.id);
+      setSubjectsWithData(data.subjects || []);
     } catch (err) {
       console.error('Error fetching dashboard:', err);
     }
@@ -64,11 +67,8 @@ export default function StudentPortal({ loginData, onLogout }: StudentPortalProp
 
   const loadMaterials = async (subId: string) => {
     try {
-      const response = await fetch(`/api/student/materials?subjectId=${subId}&studentId=${studentDetails.id}`);
-      if (response.ok) {
-        const data = await response.json();
-        setMaterials(data);
-      }
+      const data = await getStudentMaterialsApi(subId, studentDetails.id);
+      setMaterials(data || []);
     } catch (err) {
       console.error('Error loading materials:', err);
     }
@@ -146,22 +146,16 @@ export default function StudentPortal({ loginData, onLogout }: StudentPortalProp
 
     // Online submission to Express backend
     try {
-      const response = await fetch('/api/student/submit-quiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentId: studentDetails.id,
-          subjectId: selectedSubjectId,
-          materialId: selectedMaterial.id,
-          answers
-        })
+      const data = await submitQuizApi({
+        studentId: studentDetails.id,
+        subjectId: selectedSubjectId,
+        quizId: selectedMaterial.quizId || selectedMaterial.id,
+        answers,
+        timeSpentSeconds: 120
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        setQuizResult(data);
-        fetchDashboard(); // Refresh background data
-      }
+      setQuizResult(data);
+      fetchDashboard(); // Refresh background data
     } catch (err) {
       console.error('Error submitting quiz:', err);
     }
@@ -174,26 +168,19 @@ export default function StudentPortal({ loginData, onLogout }: StudentPortalProp
     setSyncSuccessMessage(null);
 
     try {
-      const response = await fetch('/api/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentId: studentDetails.id,
-          offlineActivities: offlineQueue
-        })
+      const data = await syncApi({
+        studentId: studentDetails.id,
+        offlineActivities: offlineQueue
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        setSyncSuccessMessage(data.message);
-        setOfflineQueue([]); // Clear queue
-        fetchDashboard(); // Refresh metrics
-        
-        // Clear message after 4 seconds
-        setTimeout(() => {
-          setSyncSuccessMessage(null);
-        }, 4000);
-      }
+      setSyncSuccessMessage(data.message || 'Berhasil sinkronisasi.');
+      setOfflineQueue([]); // Clear queue
+      fetchDashboard(); // Refresh metrics
+      
+      // Clear message after 4 seconds
+      setTimeout(() => {
+        setSyncSuccessMessage(null);
+      }, 4000);
     } catch (err) {
       console.error('Sync error:', err);
     } finally {

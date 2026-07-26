@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { BookOpen, User, ShieldAlert, CheckCircle, GraduationCap, Users } from 'lucide-react';
+import { loginApi } from '../lib/api';
 
 interface LoginPortalProps {
   onLoginSuccess: (data: any) => void;
@@ -25,21 +26,10 @@ export default function LoginPortal({ onLoginSuccess }: LoginPortalProps) {
     setError(null);
 
     try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, schoolCode })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Terjadi kesalahan sistem.');
-      }
-
+      const data = await loginApi(username, password, schoolCode);
       onLoginSuccess(data);
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Gagal masuk ke sistem.');
     } finally {
       setLoading(false);
     }

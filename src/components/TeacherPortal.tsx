@@ -11,6 +11,14 @@ import {
   Settings, Save, CheckCircle2, AlertTriangle, PlayCircle
 } from 'lucide-react';
 import { Subject, ContentMaterial } from '../types';
+import { 
+  getTeacherDashboardApi, 
+  getTeacherAnalyticsApi, 
+  getTeacherStudentsApi, 
+  analyzeStudentApi, 
+  updateRecommendationApi, 
+  manageContentApi 
+} from '../lib/api';
 
 interface TeacherPortalProps {
   loginData: any;
@@ -64,11 +72,8 @@ export default function TeacherPortal({ loginData, onLogout }: TeacherPortalProp
 
   const fetchDashboardStats = async () => {
     try {
-      const response = await fetch(`/api/teacher/dashboard?teacherId=${teacherDetails.id}`);
-      if (response.ok) {
-        const data = await response.json();
-        setDashboardStats(data.classes || []);
-      }
+      const data = await getTeacherDashboardApi(teacherDetails.id);
+      setDashboardStats(data.classes || []);
     } catch (err) {
       console.error('Error fetching dashboard stats:', err);
     }
@@ -77,18 +82,12 @@ export default function TeacherPortal({ loginData, onLogout }: TeacherPortalProp
   const fetchAnalyticsAndStudents = async () => {
     try {
       // Fetch analytics
-      const analyticsRes = await fetch(`/api/teacher/analytics?subjectId=${selectedSubjectId}&className=${selectedClass}`);
-      if (analyticsRes.ok) {
-        const data = await analyticsRes.json();
-        setAnalyticsData(data);
-      }
+      const analyticsDataRes = await getTeacherAnalyticsApi(selectedSubjectId, selectedClass);
+      setAnalyticsData(analyticsDataRes);
 
       // Fetch students list
-      const studentsRes = await fetch(`/api/teacher/students?subjectId=${selectedSubjectId}&className=${selectedClass}`);
-      if (studentsRes.ok) {
-        const data = await studentsRes.json();
-        setStudentsList(data);
-      }
+      const studentsListRes = await getTeacherStudentsApi(selectedSubjectId, selectedClass);
+      setStudentsList(studentsListRes || []);
     } catch (err) {
       console.error('Error fetching analytics / students:', err);
     }
@@ -98,40 +97,34 @@ export default function TeacherPortal({ loginData, onLogout }: TeacherPortalProp
   const triggerAiAnalysis = async (studentId: string) => {
     setAnalyzingStudentId(studentId);
     try {
-      const response = await fetch('/api/teacher/ai-analyze-student', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentId, subjectId: selectedSubjectId })
-      });
+      const data = await analyzeStudentApi(studentId, selectedSubjectId);
+      const recoText = data.analysis || data.recommendation;
 
-      if (response.ok) {
-        const data = await response.json();
-        // Update local student risk reco
-        setStudentsList(prev => prev.map(s => {
-          if (s.student.id === studentId) {
-            return {
-              ...s,
-              risk: {
-                ...s.risk,
-                aiRecommendation: data.recommendation,
-                aiStatus: 'pending'
-              }
-            };
-          }
-          return s;
-        }));
-        
-        // Refresh selected student if viewing
-        if (selectedStudent && selectedStudent.student.id === studentId) {
-          setSelectedStudent(prev => ({
-            ...prev,
+      // Update local student risk reco
+      setStudentsList(prev => prev.map(s => {
+        if (s.student.id === studentId) {
+          return {
+            ...s,
             risk: {
-              ...prev.risk,
-              aiRecommendation: data.recommendation,
+              ...s.risk,
+              aiRecommendation: recoText,
               aiStatus: 'pending'
             }
-          }));
+          };
         }
+        return s;
+      }));
+      
+      // Refresh selected student if viewing
+      if (selectedStudent && selectedStudent.student.id === studentId) {
+        setSelectedStudent(prev => ({
+          ...prev,
+          risk: {
+            ...prev.risk,
+            aiRecommendation: recoText,
+            aiStatus: 'pending'
+          }
+        }));
       }
     } catch (err) {
       console.error('AI trigger error:', err);
@@ -142,33 +135,27 @@ export default function TeacherPortal({ loginData, onLogout }: TeacherPortalProp
 
   const handleUpdateRecommendation = async (studentId: string, status: 'accepted' | 'rejected', customText?: string) => {
     const studentData = studentsList.find(s => s.student.id === studentId);
-    const finalRecommendationText = customText !== undefined ? customText : studentData?.risk?.aiRecommendation;
+    const finalRecommendationText = customText !== undefined ? customText : (studentData?.risk?.aiRecommendation || '');
 
     try {
-      const response = await fetch('/api/teacher/update-recommendation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentId,
-          subjectId: selectedSubjectId,
-          aiRecommendation: finalRecommendationText,
-          aiStatus: status
-        })
+      await updateRecommendationApi({
+        studentId,
+        subjectId: selectedSubjectId,
+        aiRecommendation: finalRecommendationText,
+        aiStatus: status
       });
 
-      if (response.ok) {
-        setEditingRecoId(null);
-        fetchAnalyticsAndStudents(); // Refetch
-        if (selectedStudent && selectedStudent.student.id === studentId) {
-          setSelectedStudent(prev => ({
-            ...prev,
-            risk: {
-              ...prev.risk,
-              aiStatus: status,
-              aiRecommendation: finalRecommendationText || prev.risk?.aiRecommendation
-            }
-          }));
-        }
+      setEditingRecoId(null);
+      fetchAnalyticsAndStudents(); // Refetch
+      if (selectedStudent && selectedStudent.student.id === studentId) {
+        setSelectedStudent(prev => ({
+          ...prev,
+          risk: {
+            ...prev.risk,
+            aiStatus: status,
+            aiRecommendation: finalRecommendationText || prev.risk?.aiRecommendation
+          }
+        }));
       }
     } catch (err) {
       console.error('Update reco error:', err);
@@ -198,46 +185,41 @@ export default function TeacherPortal({ loginData, onLogout }: TeacherPortalProp
     ];
 
     try {
-      const response = await fetch('/api/teacher/manage-content', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subjectId: selectedSubjectId,
-          topic: newMaterial.topic,
-          title: newMaterial.title,
-          learningGoal: newMaterial.learningGoal,
-          body: newMaterial.body,
-          stemActivity: newMaterial.stemActivity,
-          difficulty: newMaterial.difficulty,
-          questions: questionsPayload,
-          localContext: {
-            region: newMaterial.localRegion,
-            culture: newMaterial.localCulture,
-            description: newMaterial.localDesc
-          }
-        })
+      await manageContentApi({
+        id: `mat-custom-${Date.now()}`,
+        quizId: `quiz-custom-${Date.now()}`,
+        subjectId: selectedSubjectId,
+        topic: newMaterial.topic,
+        title: newMaterial.title,
+        learningGoal: newMaterial.learningGoal,
+        body: newMaterial.body,
+        stemActivity: newMaterial.stemActivity,
+        difficulty: newMaterial.difficulty as 'MUDAH' | 'SEDANG' | 'SULIT',
+        questions: questionsPayload as any,
+        localContext: {
+          region: newMaterial.localRegion,
+          culture: newMaterial.localCulture,
+          description: newMaterial.localDesc
+        }
       });
 
-      if (response.ok) {
-        setContentSaveSuccess(true);
-        setNewMaterial({
-          title: '',
-          topic: '',
-          learningGoal: '',
-          body: '',
-          stemActivity: '',
-          difficulty: 'SEDANG',
-          localRegion: 'Malinau, Kalimantan Utara',
-          localCulture: 'Pengrajin Khas Dayak',
-          localDesc: 'Kontekstualisasi alam sekitar.',
-          q1_text: '', q1_opt1: '', q1_opt2: '', q1_opt3: '', q1_opt4: '', q1_correct: 0, q1_exp: '',
-          q2_text: '', q2_opt1: '', q2_opt2: '', q2_opt3: '', q2_opt4: '', q2_correct: 0, q2_exp: ''
-        });
-
-        setTimeout(() => {
-          setContentSaveSuccess(false);
-        }, 4000);
-      }
+      setContentSaveSuccess(true);
+      setNewMaterial({
+        title: '',
+        topic: '',
+        learningGoal: '',
+        body: '',
+        stemActivity: '',
+        difficulty: 'SEDANG',
+        localRegion: 'Malinau, Kalimantan Utara',
+        localCulture: 'Pengrajin Khas Dayak',
+        localDesc: 'Kontekstualisasi alam sekitar.',
+        q1_text: '', q1_opt1: '', q1_opt2: '', q1_opt3: '', q1_opt4: '', q1_correct: '0', q1_exp: '',
+        q2_text: '', q2_opt1: '', q2_opt2: '', q2_opt3: '', q2_opt4: '', q2_correct: '0', q2_exp: ''
+      });
+      setTimeout(() => {
+        setContentSaveSuccess(false);
+      }, 4000);
     } catch (err) {
       console.error('Error saving content:', err);
     }
